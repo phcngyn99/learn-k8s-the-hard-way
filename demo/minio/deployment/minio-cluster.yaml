@@ -1,0 +1,410 @@
+---
+# MinIO MNMD Cluster Configuration
+# 3 nodes with 4 total drives: node01 (2 drives), node02 (1 drive), node03 (1 drive)
+
+# Namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minio
+---
+# Secret for MinIO credentials
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-secret
+  namespace: minio
+type: Opaque
+data:
+  # Base64 encoded credentials (change these!)
+  username: bWluaW9hZG1pbg== # minioadmin
+  password: bWluaW9hZG1pbg== # minioadmin
+---
+# Service Account
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: minio
+  namespace: minio
+---
+# Deployment for node01 (2 drives)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio-node01
+  namespace: minio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minio
+      node: node01
+  template:
+    metadata:
+      labels:
+        app: minio
+        node: node01
+    spec:
+      serviceAccountName: minio
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: node01
+      containers:
+      - name: minio
+        image: minio/minio:RELEASE.2024-01-16T16-07-38Z
+        command:
+        - /bin/bash
+        - -c
+        args:
+        - |
+          set -e
+          echo "Starting MinIO on node01 with 2 drives..."
+          sleep 30
+          
+          # MinIO server with all 4 cluster endpoints
+          exec minio server \
+            http://node01:9000/minio/storage \
+            http://node01:9000/mnt/disk2/minio/storage \
+            http://node02:9000/minio/storage \
+            http://node03:9000/minio/storage \
+            --console-address ":9001"
+        env:
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: username
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: password
+        - name: MINIO_DISTRIBUTED_MODE_ENABLED
+          value: "yes"
+        - name: MINIO_STORAGE_CLASS_STANDARD
+          value: EC:1
+        ports:
+        - containerPort: 9000
+          name: api
+        - containerPort: 9001
+          name: console
+        volumeMounts:
+        - name: minio-storage1
+          mountPath: /minio/storage
+        - name: minio-storage2
+          mountPath: /mnt/disk2/minio/storage
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 120
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+        # resources:
+        #   requests:
+        #     memory: "1Gi"
+        #     cpu: "500m"
+        #   limits:
+        #     memory: "4Gi"
+        #     cpu: "2000m"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+      volumes:
+      - name: minio-storage1
+        hostPath:
+          path: /minio/storage
+          type: DirectoryOrCreate
+      - name: minio-storage2
+        hostPath:
+          path: /mnt/disk2/minio/storage
+          type: DirectoryOrCreate
+      securityContext:
+        fsGroup: 1000
+---
+# Deployment for node02 (1 drive)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio-node02
+  namespace: minio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minio
+      node: node02
+  template:
+    metadata:
+      labels:
+        app: minio
+        node: node02
+    spec:
+      serviceAccountName: minio
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: node02
+      containers:
+      - name: minio
+        image: minio/minio:RELEASE.2024-01-16T16-07-38Z
+        command:
+        - /bin/bash
+        - -c
+        args:
+        - |
+          set -e
+          echo "Starting MinIO on node02 with 1 drive..."
+          sleep 30
+          
+          # MinIO server with all 4 cluster endpoints
+          exec minio server \
+            http://node01:9000/minio/storage \
+            http://node01:9000/mnt/disk2/minio/storage \
+            http://node02:9000/minio/storage \
+            http://node03:9000/minio/storage \
+            --console-address ":9001"
+        env:
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: username
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: password
+        - name: MINIO_DISTRIBUTED_MODE_ENABLED
+          value: "yes"
+        - name: MINIO_STORAGE_CLASS_STANDARD
+          value: EC:1
+        ports:
+        - containerPort: 9000
+          name: api
+        - containerPort: 9001
+          name: console
+        volumeMounts:
+        - name: minio-storage
+          mountPath: /minio/storage
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 120
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+        # resources:
+        #   requests:
+        #     memory: "1Gi"
+        #     cpu: "500m"
+        #   limits:
+        #     memory: "4Gi"
+        #     cpu: "2000m"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+      volumes:
+      - name: minio-storage
+        hostPath:
+          path: /minio/storage
+          type: DirectoryOrCreate
+      securityContext:
+        fsGroup: 1000
+---
+# Deployment for node03 (1 drive)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio-node03
+  namespace: minio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minio
+      node: node03
+  template:
+    metadata:
+      labels:
+        app: minio
+        node: node03
+    spec:
+      serviceAccountName: minio
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: node03
+      containers:
+      - name: minio
+        image: minio/minio:RELEASE.2024-01-16T16-07-38Z
+        # image : minio/minio:RELEASE.2025-07-23T15-54-02Z
+        command:
+        - /bin/bash
+        - -c
+        args:
+        - |
+          set -e
+          echo "Starting MinIO on node03 with 1 drive..."
+          sleep 30
+          
+          # MinIO server with all 4 cluster endpoints
+          exec minio server \
+            http://node01:9000/minio/storage \
+            http://node01:9000/mnt/disk2/minio/storage \
+            http://node02:9000/minio/storage \
+            http://node03:9000/minio/storage \
+            --console-address ":9001"
+        env:
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: username
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-secret
+              key: password
+        - name: MINIO_DISTRIBUTED_MODE_ENABLED
+          value: "yes"
+        - name: MINIO_STORAGE_CLASS_STANDARD
+          value: EC:1
+        ports:
+        - containerPort: 9000
+          name: api
+        - containerPort: 9001
+          name: console
+        volumeMounts:
+        - name: minio-storage
+          mountPath: /minio/storage
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 120
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+        # resources:
+        #   requests:
+        #     memory: "1Gi"
+        #     cpu: "500m"
+        #   limits:
+        #     memory: "4Gi"
+        #     cpu: "2000m"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+      volumes:
+      - name: minio-storage
+        hostPath:
+          path: /minio/storage
+          type: DirectoryOrCreate
+      securityContext:
+        fsGroup: 1000
+---
+# Headless Service for internal cluster communication
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-headless
+  namespace: minio
+spec:
+  clusterIP: None
+  selector:
+    app: minio
+  ports:
+  - port: 9000
+    name: api
+  - port: 9001
+    name: console
+---
+# Service for MinIO API access
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-api
+  namespace: minio
+spec:
+  selector:
+    app: minio
+  ports:
+  - port: 9000
+    targetPort: 9000
+    name: api
+  type: ClusterIP
+---
+# Service for MinIO Console access
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-console
+  namespace: minio
+spec:
+  selector:
+    app: minio
+  ports:
+  - port: 9001
+    targetPort: 9001
+    name: console
+  type: NodePort
+---
+# Optional: Ingress for MinIO Console
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: minio-console-ingress
+  namespace: minio
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+spec:
+  rules:
+  - host: minio-console.local  # Change to your actual domain
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: minio-console
+            port:
+              number: 9001
+---
+# Optional: Ingress for MinIO S3 API
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: minio-api-ingress
+  namespace: minio
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+spec:
+  rules:
+  - host: minio-api.local  # Change to your actual domain
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: minio-api
+            port:
+              number: 9000

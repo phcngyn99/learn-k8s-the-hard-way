@@ -1,0 +1,1 @@
+{"virtualbox":{"/home/vagrant/minio":{"create":true,"owner":"vagrant","group":"vagrant","guestpath":"/home/vagrant/minio","hostpath":"/home/phuc/Work/Becamex/repo/k8s/demo/minio","disabled":false,"__vagrantfile":true},"/vagrant":{"guestpath":"/vagrant","hostpath":"/home/phuc/Work/Becamex/repo/k8s/demo","disabled":false,"__vagrantfile":true}}}

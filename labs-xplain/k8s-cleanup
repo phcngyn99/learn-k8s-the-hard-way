@@ -1,0 +1,84 @@
+#!/bin/bash
+set -e
+
+echo "Resetting kubeadm cluster..."
+sudo kubeadm reset --cri-socket=unix:///var/run/containerd/containerd.sock -f
+
+echo "Removing CNI configs..."
+sudo rm -rf /etc/cni/net.d
+
+echo "Cleaning up kube-proxy iptables rules..."
+docker run --privileged --rm registry.k8s.io/kube-proxy:v1.33.0 sh -c "kube-proxy --cleanup && echo DONE"
+
+echo "Removing kubeconfig from home directory..."
+rm -rf $HOME/.kube
+
+echo "Stopping and disabling kubelet service..."
+sudo systemctl stop kubelet
+sudo systemctl disable kubelet
+
+echo "Removing kubelet systemd drop-ins..."
+sudo rm -rf /etc/systemd/system/kubelet.service.d
+sudo systemctl daemon-reload
+
+echo "Removing Kubernetes and etcd directories..."
+sudo rm -rf /etc/kubernetes
+sudo rm -rf /var/lib/etcd
+sudo rm -rf /var/lib/kubelet
+sudo rm -rf /var/lib/cni
+sudo rm -rf /var/run/kubernetes
+
+echo "Cleaning container runtime data..."
+if systemctl is-active --quiet containerd; then
+  sudo systemctl stop containerd
+  sudo rm -rf /var/lib/containerd/io.containerd.runtime.v2.task/k8s.io
+  sudo rm -rf /var/log/containers /var/log/pods /var/lib/containerd
+  sudo systemctl start containerd
+fi
+
+# echo "Backing up and resetting Docker daemon.json..."
+# if [ -f /etc/docker/daemon.json ]; then
+#   sudo mv /etc/docker/daemon.json /etc/docker/daemon.json.bak.k8s_remove
+#   echo '{}' | sudo tee /etc/docker/daemon.json
+#   sudo systemctl restart docker
+# fi
+
+echo "Flushing iptables rules (WARNING: affects all networking)..."
+sudo iptables -F
+sudo iptables -X
+sudo iptables -t nat -F
+sudo iptables -t nat -X
+sudo iptables -t mangle -F
+sudo iptables -t mangle -X
+
+echo "Deleting common CNI network interfaces..."
+sudo ip link delete cni0 2>/dev/null || true
+sudo ip link delete flannel.1 2>/dev/null || true
+
+echo "Restarting docker service to apply network changes..."
+sudo systemctl restart docker
+
+echo "Removing Kubernetes packages if installed via apt..."
+if command -v apt-get &>/dev/null; then
+  sudo apt-get purge -y --allow-change-held-packages kubeadm kubelet kubectl kubernetes-cni
+  sudo apt-get autoremove -y
+fi
+
+echo "Removing Kubernetes packages if installed via yum..."
+if command -v yum &>/dev/null; then
+  sudo yum remove -y kubeadm kubelet kubectl kubernetes-cni
+fi
+
+echo "Vacuuming systemd journal logs..."
+sudo journalctl --vacuum-time=1s
+
+echo "Cleanup done. It's recommended to reboot now."
+read -p "Do you want to reboot now? (y/n): " choice
+if [[ "$choice" == "y" || "$choice" == "Y" ]]; then
+  echo "Rebooting..."
+  sudo reboot
+else
+  echo "Please remember to reboot your system later."
+fi
+
+echo "Kubernetes cluster cleanup completed successfully."
